@@ -4,6 +4,7 @@ import {
   ProductStatisticsResponse,
   ProductUpdatePayload,
   Receipt,
+  ReceiptHeaderUpdatePayload,
   ReceiptItem,
   ReceiptTransactionCandidate,
 } from '../types';
@@ -65,6 +66,11 @@ function createReceiptCoreOps(client: HttpClient) {
       client.requestJson<Receipt>(`/receipts/${id}`, {
         fallbackError: 'Failed to fetch receipt',
       }),
+    updateReceipt: (receiptId: number, payload: ReceiptHeaderUpdatePayload) =>
+      client.requestJson<Receipt>(
+        `/receipts/${receiptId}`,
+        jsonRequestInit('PATCH', payload, 'Failed to update receipt')
+      ),
     uploadReceipt: (file: File) => uploadReceiptRequest(client, file),
     deleteReceipt: (id: number) =>
       client.requestVoid(`/receipts/${id}`, {
@@ -96,9 +102,9 @@ function createReceiptLinkingOps(client: HttpClient) {
         `/receipts/${receiptId}/items/${itemId}`,
         jsonRequestInit('PATCH', payload, 'Failed to update receipt item')
       ),
-    getReceiptCandidates: (receiptId: number) =>
+    getReceiptCandidates: (receiptId: number, options?: { wide?: boolean }) =>
       client.requestJson<ReceiptTransactionCandidate[]>(
-        `/receipts/${receiptId}/candidates`,
+        `/receipts/${receiptId}/candidates${options?.wide ? '?wide=true' : ''}`,
         { fallbackError: 'Failed to load receipt candidates' }
       ),
     linkReceipt: (receiptId: number, transactionId: number) =>

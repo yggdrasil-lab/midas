@@ -11,9 +11,10 @@ import {
   updateReceiptItem,
   uploadReceipt,
 } from '../transport';
-import { Product, Receipt } from '../types';
+import { Product, Receipt, ReceiptDocumentType } from '../types';
 import { formatReceiptAmount, isReceiptPending, type ReceiptFeedFilter } from '../utils/receipts';
 import { ProductsCatalogTab } from './receipts/ProductsCatalogTab';
+import { ReceiptDetailModal } from './receipts/ReceiptDetailModal';
 import { ReceiptsFeedTab } from './receipts/ReceiptsFeedTab';
 
 interface ReceiptsHubModalProps {
@@ -265,50 +266,71 @@ const ReceiptsHubHeaderBar: React.FC<{
  */
 export const ReceiptsHubModal: React.FC<ReceiptsHubModalProps> = ({ isOpen, onClose, onReceiptLinked }) => {
   const s = useReceiptsHubState(isOpen, onReceiptLinked);
+  const [detailReceipt, setDetailReceipt] = useState<{
+    id: number;
+    documentType?: ReceiptDocumentType | null;
+  } | null>(null);
   const needsReviewCount = s.receipts.filter((r) => r.status === 'needs_review').length;
   const pendingCount = s.receipts.filter((r) => isReceiptPending(r)).length;
 
+  useEffect(() => {
+    if (!isOpen) setDetailReceipt(null);
+  }, [isOpen]);
+
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title="Receipts & Product Inventory Hub"
-      footer={<div className="flex justify-end"><Button variant="outline" size="sm" onClick={onClose}>Done</Button></div>}
-    >
-      <div className="space-y-4">
-        <ReceiptsHubHeaderBar
-          activeTab={s.activeTab} receiptCount={s.receipts.length} productCount={s.products.length}
-          needsReviewCount={needsReviewCount} pendingCount={pendingCount} reconciling={s.reconciling}
-          onChangeTab={s.setActiveTab}
-          onFilterNeedsReview={() => { s.setActiveTab('receipts'); s.setStatusFilter('needs_review'); }}
-          onFilterPending={() => { s.setActiveTab('receipts'); s.setStatusFilter('pending'); }}
-          onReconcile={() => void s.handleReconcile()}
-        />
-        {s.error && <AlertBanner variant="error">{s.error}</AlertBanner>}
-        {s.statusMsg && <div data-testid="receipts-hub-status-banner"><AlertBanner variant="success">{s.statusMsg}</AlertBanner></div>}
-        {s.activeTab === 'receipts' ? (
-          <ReceiptsFeedTab
-            receipts={s.receipts} loading={s.loading} uploading={s.uploading} deletingId={s.deletingId}
-            reprocessingId={s.reprocessingId} updatingItemId={s.updatingItemId} expandedReceiptId={s.expandedReceiptId}
-            statusFilter={s.statusFilter} onChangeStatusFilter={s.setStatusFilter}
-            onToggleExpand={(id) => s.setExpandedReceiptId((prev) => (prev === id ? null : id))}
-            onUploadFile={s.handleUploadFile} onDeleteReceipt={s.handleDeleteReceipt}
-            onReprocessReceipt={s.handleReprocessReceipt} onReceiptLinked={s.handleCandidateLinked}
-            onUpdateReceiptItem={s.handleUpdateReceiptItem}
+    <>
+      <Modal
+        isOpen={isOpen && detailReceipt == null}
+        onClose={onClose}
+        title="Receipts & Product Inventory Hub"
+        footer={<div className="flex justify-end"><Button variant="outline" size="sm" onClick={onClose}>Done</Button></div>}
+      >
+        <div className="space-y-4">
+          <ReceiptsHubHeaderBar
+            activeTab={s.activeTab} receiptCount={s.receipts.length} productCount={s.products.length}
+            needsReviewCount={needsReviewCount} pendingCount={pendingCount} reconciling={s.reconciling}
+            onChangeTab={s.setActiveTab}
+            onFilterNeedsReview={() => { s.setActiveTab('receipts'); s.setStatusFilter('needs_review'); }}
+            onFilterPending={() => { s.setActiveTab('receipts'); s.setStatusFilter('pending'); }}
+            onReconcile={() => void s.handleReconcile()}
           />
-        ) : (
-          <ProductsCatalogTab
-            products={s.products} allTags={s.allTags} loading={s.loading}
-            selectedDomain={s.selectedDomain} selectedTag={s.selectedTag}
-            searchQuery={s.searchQuery} filterFavorites={s.filterFavorites}
-            onChangeDomain={s.setSelectedDomain} onChangeTag={s.setSelectedTag}
-            onChangeSearch={s.setSearchQuery} onToggleFavorites={() => s.setFilterFavorites((prev) => !prev)}
-            onSearchSubmit={(e) => { e.preventDefault(); void s.loadData(); }}
-            onToggleFavorite={s.handleToggleFavorite} onSaveNote={s.handleSaveNote}
-            onAddTag={s.handleAddTag} onRemoveTag={s.handleRemoveTag}
-          />
-        )}
-      </div>
-    </Modal>
+          {s.error && <AlertBanner variant="error">{s.error}</AlertBanner>}
+          {s.statusMsg && <div data-testid="receipts-hub-status-banner"><AlertBanner variant="success">{s.statusMsg}</AlertBanner></div>}
+          {s.activeTab === 'receipts' ? (
+            <ReceiptsFeedTab
+              receipts={s.receipts} loading={s.loading} uploading={s.uploading} deletingId={s.deletingId}
+              reprocessingId={s.reprocessingId} updatingItemId={s.updatingItemId} expandedReceiptId={s.expandedReceiptId}
+              statusFilter={s.statusFilter} onChangeStatusFilter={s.setStatusFilter}
+              onToggleExpand={(id) => s.setExpandedReceiptId((prev) => (prev === id ? null : id))}
+              onUploadFile={s.handleUploadFile} onDeleteReceipt={s.handleDeleteReceipt}
+              onReprocessReceipt={s.handleReprocessReceipt} onReceiptLinked={s.handleCandidateLinked}
+              onOpenReceiptDetail={(r) => setDetailReceipt({ id: r.id, documentType: r.document_type })}
+              onUpdateReceiptItem={s.handleUpdateReceiptItem}
+            />
+          ) : (
+            <ProductsCatalogTab
+              products={s.products} allTags={s.allTags} loading={s.loading}
+              selectedDomain={s.selectedDomain} selectedTag={s.selectedTag}
+              searchQuery={s.searchQuery} filterFavorites={s.filterFavorites}
+              onChangeDomain={s.setSelectedDomain} onChangeTag={s.setSelectedTag}
+              onChangeSearch={s.setSearchQuery} onToggleFavorites={() => s.setFilterFavorites((prev) => !prev)}
+              onSearchSubmit={(e) => { e.preventDefault(); void s.loadData(); }}
+              onToggleFavorite={s.handleToggleFavorite} onSaveNote={s.handleSaveNote}
+              onAddTag={s.handleAddTag} onRemoveTag={s.handleRemoveTag}
+            />
+          )}
+        </div>
+      </Modal>
+      <ReceiptDetailModal
+        receiptId={detailReceipt?.id ?? null}
+        documentType={detailReceipt?.documentType}
+        isOpen={isOpen && detailReceipt != null}
+        onClose={() => setDetailReceipt(null)}
+        onReceiptUpdated={() => {
+          void s.loadData();
+          onReceiptLinked?.();
+        }}
+      />
+    </>
   );
 };

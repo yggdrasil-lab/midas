@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import { Pencil } from 'lucide-react';
 import { AlertBanner, Button, LoadingState, Modal, StatusBadge } from '@yggdrasil-lab/ui';
-import { fetchReceipt, updateReceiptItem } from '../../transport';
-import { Receipt, ReceiptDocumentType } from '../../types';
+import { fetchReceipt, updateReceipt, updateReceiptItem } from '../../transport';
+import { Receipt, ReceiptDocumentType, ReceiptHeaderUpdatePayload } from '../../types';
 import {
   formatReceiptAmount,
   formatReceiptSummarySubtext,
@@ -9,6 +10,7 @@ import {
   isPayslipDocument,
 } from '../../utils/receipts';
 import { ReceiptCandidatesPanel } from './ReceiptCandidatesPanel';
+import { ReceiptHeaderEditor } from './ReceiptHeaderEditor';
 import { ReceiptItemsEditor } from './ReceiptItemsEditor';
 
 interface ReceiptDetailModalProps {
@@ -70,16 +72,19 @@ function useReceiptDetailState({
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [loading, setLoading] = useState(false);
   const [updatingItemId, setUpdatingItemId] = useState<number | null>(null);
+  const [isEditingHeader, setIsEditingHeader] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isOpen || receiptId == null) {
       setReceipt(null);
+      setIsEditingHeader(false);
       setError(null);
       return;
     }
     let active = true;
     setLoading(true);
+    setIsEditingHeader(false);
     setError(null);
     fetchReceipt(receiptId)
       .then((res) => active && setReceipt(res))
@@ -89,6 +94,14 @@ function useReceiptDetailState({
       active = false;
     };
   }, [isOpen, receiptId, documentType]);
+
+  const handleUpdateHeader = async (payload: ReceiptHeaderUpdatePayload) => {
+    if (!receipt) return;
+    const updated = await updateReceipt(receipt.id, payload);
+    setReceipt(updated);
+    setIsEditingHeader(false);
+    onReceiptUpdated?.();
+  };
 
   const handleUpdateItem = async (
     rId: number,
@@ -109,7 +122,17 @@ function useReceiptDetailState({
     }
   };
 
-  return { receipt, setReceipt, loading, updatingItemId, error, handleUpdateItem };
+  return {
+    receipt,
+    setReceipt,
+    loading,
+    updatingItemId,
+    isEditingHeader,
+    setIsEditingHeader,
+    error,
+    handleUpdateHeader,
+    handleUpdateItem,
+  };
 }
 
 /**
@@ -143,6 +166,10 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
             receipt={state.receipt}
             isPayslip={isPayslip}
             updatingItemId={state.updatingItemId}
+            isEditingHeader={state.isEditingHeader}
+            onStartEditHeader={() => state.setIsEditingHeader(true)}
+            onCancelEditHeader={() => state.setIsEditingHeader(false)}
+            onSaveHeader={state.handleUpdateHeader}
             onLinked={(updated) => {
               state.setReceipt(updated);
               onReceiptUpdated?.();
@@ -164,19 +191,41 @@ function ReceiptDetailBody({
   receipt,
   isPayslip,
   updatingItemId,
+  isEditingHeader,
+  onStartEditHeader,
+  onCancelEditHeader,
+  onSaveHeader,
   onLinked,
   onUpdateItem,
 }: {
   receipt: Receipt;
   isPayslip: boolean;
   updatingItemId: number | null;
+  isEditingHeader: boolean;
+  onStartEditHeader: () => void;
+  onCancelEditHeader: () => void;
+  onSaveHeader: (payload: ReceiptHeaderUpdatePayload) => Promise<void>;
   onLinked: (updated: Receipt) => void;
   onUpdateItem: (rId: number, itemId: number, patch: { category?: string; tags?: string[] }) => Promise<void>;
 }) {
   const statusMeta = getReceiptStatusMeta(receipt.status);
   return (
     <>
-      <ReceiptDetailSummaryCard receipt={receipt} isPayslip={isPayslip} statusMeta={statusMeta} />
+      {isEditingHeader ? (
+        <ReceiptHeaderEditor
+          receipt={receipt}
+          isPayslip={isPayslip}
+          onSave={onSaveHeader}
+          onCancel={onCancelEditHeader}
+        />
+      ) : (
+        <ReceiptDetailSummaryCard
+          receipt={receipt}
+          isPayslip={isPayslip}
+          statusMeta={statusMeta}
+          onEditHeader={onStartEditHeader}
+        />
+      )}
       {receipt.transaction_id == null && (
         <ReceiptCandidatesPanel receipt={receipt} onLinked={onLinked} />
       )}
@@ -195,10 +244,12 @@ function ReceiptDetailSummaryCard({
   receipt,
   isPayslip,
   statusMeta,
+  onEditHeader,
 }: {
   receipt: Receipt;
   isPayslip: boolean;
   statusMeta: ReturnType<typeof getReceiptStatusMeta>;
+  onEditHeader: () => void;
 }) {
   return (
     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-3 bg-card/60 rounded-xl border border-border">
@@ -215,13 +266,25 @@ function ReceiptDetailSummaryCard({
           </div>
         )}
       </div>
-      <div className="flex items-baseline justify-between gap-2 sm:block sm:text-right shrink-0">
-        <div className="text-sm font-bold font-mono text-slate-100">
-          {formatReceiptAmount(Number(receipt.total_amount), receipt.currency)}
+      <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1.5 shrink-0">
+        <div className="flex items-baseline gap-2 sm:block sm:text-right">
+          <div className="text-sm font-bold font-mono text-slate-100">
+            {formatReceiptAmount(Number(receipt.total_amount), receipt.currency)}
+          </div>
+          <div data-testid="receipt-detail-summary-subtext" className="text-[11px] text-slate-400">
+            {formatReceiptSummarySubtext(receipt)}
+          </div>
         </div>
-        <div data-testid="receipt-detail-summary-subtext" className="text-[11px] text-slate-400">
-          {formatReceiptSummarySubtext(receipt)}
-        </div>
+        <Button
+          variant="outline"
+          size="xs"
+          icon={<Pencil className="w-3 h-3" />}
+          onClick={onEditHeader}
+          data-testid="edit-receipt-header-btn"
+          className="min-h-[44px] sm:min-h-[32px] px-2.5 shrink-0"
+        >
+          Edit
+        </Button>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { registerCashflowMockRoutes } from './cashflow-mock';
 import { createMockApiState } from './mock-state';
+import type { MockApiState } from './mock-types';
 import { registerAccountRoutes, registerIntegrationSyncRoute } from './routes/accounts';
 import { registerBudgetRoutes } from './routes/budgets';
 import { registerCategoryRoutes } from './routes/categories';
@@ -18,8 +19,12 @@ export {
 /**
  * Registers all domain mock API routes in exact Playwright LIFO evaluation order.
  */
-export async function setupMockApi(page: Page): Promise<void> {
+export async function setupMockApi(
+  page: Page,
+  customizeState?: (state: MockApiState) => void
+): Promise<void> {
   const state = createMockApiState();
+  customizeState?.(state);
   await registerAccountRoutes(page, state);
   await registerBudgetRoutes(page, state);
   await registerTransactionRoutes(page, state);
