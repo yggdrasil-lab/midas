@@ -361,6 +361,67 @@ describe('Plutus HTTP transport seam', () => {
       expect(adapter.calls[1].init?.headers).toBeUndefined();
       expect(transport.getReceiptImageUrl(9)).toBe('/api/receipts/9/image');
     });
+
+    it('updates receipt headers via PATCH /receipts/{id} and passes wide query param for candidates', async () => {
+      const updatedReceipt = {
+        id: 15,
+        merchant: 'FreshMart Metro',
+        receipt_date: '2026-11-10',
+        total_amount: 100.5,
+        currency: 'NZD',
+        status: 'matched' as const,
+        transaction_id: 950,
+        order_number: null,
+        items: [],
+        created_at: '2026-11-10T08:00:00Z',
+        updated_at: '2026-11-10T09:00:00Z',
+      };
+      const adapter = new FakeHttpAdapter()
+        .enqueueJson(updatedReceipt)
+        .enqueueJson([])
+        .enqueueJson([])
+        .enqueueJson([
+          {
+            transaction_id: 950,
+            transaction_date: '2026-11-10',
+            merchant: 'FreshMart Metro',
+            raw_description: 'EFTPOS FRESHMART METRO',
+            amount: -100.5,
+            currency: 'NZD',
+            account_id: 1,
+            account_name: 'Everyday Checking',
+            confidence: 0.72,
+            match_reason: 'Wide range match',
+          },
+        ]);
+      const transport = createPlutusTransport(adapter);
+
+      const saved = await transport.updateReceipt(15, {
+        receipt_date: '2026-11-10',
+        merchant: 'FreshMart Metro',
+        total_amount: 100.5,
+        currency: 'NZD',
+        order_number: null,
+      });
+      await transport.getReceiptCandidates(15);
+      await transport.getReceiptCandidates(15, { wide: false });
+      const wideCandidates = await transport.getReceiptCandidates(15, { wide: true });
+
+      expect(saved.transaction_id).toBe(950);
+      expect(adapter.calls[0].input).toBe('/api/receipts/15');
+      expect(adapter.calls[0].init?.method).toBe('PATCH');
+      expect(JSON.parse(String(adapter.calls[0].init?.body))).toEqual({
+        receipt_date: '2026-11-10',
+        merchant: 'FreshMart Metro',
+        total_amount: 100.5,
+        currency: 'NZD',
+        order_number: null,
+      });
+      expect(adapter.calls[1].input).toBe('/api/receipts/15/candidates');
+      expect(adapter.calls[2].input).toBe('/api/receipts/15/candidates');
+      expect(adapter.calls[3].input).toBe('/api/receipts/15/candidates?wide=true');
+      expect(wideCandidates).toHaveLength(1);
+    });
   });
 
   describe('authHttpAdapter', () => {

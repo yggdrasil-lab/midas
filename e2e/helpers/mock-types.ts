@@ -209,6 +209,7 @@ export interface MockReceiptCandidateRecord {
   estimated_receipt_amount?: number | null;
   confidence: number;
   match_reason: string;
+  wideOnly?: boolean;
 }
 
 export interface MockApiState {

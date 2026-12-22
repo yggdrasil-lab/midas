@@ -507,6 +507,15 @@ export interface Receipt {
   updated_at: string;
 }
 
+export interface ReceiptHeaderUpdatePayload {
+  receipt_date?: string;
+  merchant?: string;
+  total_amount?: number;
+  currency?: string;
+  order_number?: string | null;
+  notes?: string | null;
+}
+
 export interface ReceiptTransactionCandidate {
   transaction_id: number;
   transaction_date: string;

@@ -98,6 +98,7 @@ export const {
   deleteCategory,
   fetchReceipts,
   fetchReceipt,
+  updateReceipt,
   uploadReceipt,
   deleteReceipt,
   reprocessReceipt,

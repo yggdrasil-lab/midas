@@ -1,7 +1,7 @@
 import type { Page, Route } from '@playwright/test';
 import { MOCK_PRODUCT_STATS } from '../fixtures/receipts-fixtures';
 import { MOCK_PRODUCTS_DATA } from '../mock-fixtures';
-import type { MockApiState } from '../mock-types';
+import type { MockApiState, MockReceiptRecord } from '../mock-types';
 
 const MOCK_RECEIPT_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="140" viewBox="0 0 240 140"><rect width="240" height="140" fill="#0f172a"/><rect x="16" y="14" width="208" height="112" rx="8" fill="#1e293b" stroke="#f59e0b" stroke-opacity="0.5"/><text x="120" y="54" fill="#f8fafc" font-family="monospace" font-size="13" text-anchor="middle">CHEMIST WAREHOUSE</text><text x="120" y="78" fill="#94a3b8" font-family="monospace" font-size="11" text-anchor="middle">2x Items   NZ$74.98</text><text x="120" y="102" fill="#fbbf24" font-family="monospace" font-size="10" text-anchor="middle">STORED WEBP RECEIPT</text></svg>`;
 
@@ -45,12 +45,48 @@ function buildUploadedReceipt() {
 }
 
 function handleReceiptCandidates(route: Route, state: MockApiState): Promise<void> {
-  const match = route.request().url().match(/\/api\/receipts\/(\d+)\/candidates/);
+  const url = new URL(route.request().url());
+  const match = url.pathname.match(/\/api\/receipts\/(\d+)\/candidates$/);
   const id = match ? Number(match[1]) : 0;
+  const wide = url.searchParams.get('wide') === 'true';
   const receipt = state.receipts.find((r) => r.id === id);
   if (!receipt) return fulfillJson(route, 404, { detail: 'Receipt not found' });
-  const candidates = receipt.transaction_id != null ? [] : state.receiptCandidates[id] || [];
-  return fulfillJson(route, 200, candidates);
+  if (receipt.transaction_id != null) return fulfillJson(route, 200, []);
+  const rows = state.receiptCandidates[id] || [];
+  const filtered = wide ? rows : rows.filter((c) => !c.wideOnly);
+  return fulfillJson(route, 200, filtered);
+}
+
+function findMatchingUnlinkedTransaction(receipt: MockReceiptRecord, state: MockApiState) {
+  return state.transactions.find((tx) => {
+    if (tx.receipt_id != null || tx.has_receipt) return false;
+    const sameDate = tx.transaction_date === receipt.receipt_date;
+    const sameCurrency = tx.currency.toUpperCase() === receipt.currency.toUpperCase();
+    const sameAmount = Math.abs(Math.abs(tx.amount) - Math.abs(receipt.total_amount)) < 0.01;
+    return sameDate && sameCurrency && sameAmount;
+  });
+}
+
+function applyReceiptHeaderPatch(
+  receipt: MockReceiptRecord,
+  payload: Record<string, unknown>,
+  state: MockApiState
+): void {
+  if (typeof payload.receipt_date === 'string') receipt.receipt_date = payload.receipt_date;
+  if (typeof payload.merchant === 'string') receipt.merchant = payload.merchant;
+  if (typeof payload.total_amount === 'number') receipt.total_amount = payload.total_amount;
+  if (typeof payload.currency === 'string') receipt.currency = payload.currency;
+  if (payload.order_number !== undefined) receipt.order_number = payload.order_number as string | null;
+  receipt.updated_at = new Date().toISOString();
+
+  if (receipt.transaction_id != null) return;
+  const matchedTx = findMatchingUnlinkedTransaction(receipt, state);
+  if (matchedTx) {
+    receipt.transaction_id = matchedTx.id;
+    receipt.status = 'matched';
+    matchedTx.has_receipt = true;
+    matchedTx.receipt_id = receipt.id;
+  }
 }
 
 function handleLinkReceipt(route: Route, state: MockApiState): Promise<void> {
@@ -104,12 +140,20 @@ function handleReceiptItemPatch(route: Route, state: MockApiState): Promise<void
 function handleSingleReceipt(route: Route, state: MockApiState): Promise<void> {
   const match = route.request().url().match(/\/api\/receipts\/(\d+)$/);
   const id = match ? Number(match[1]) : 0;
-  if (route.request().method() === 'GET') {
+  const method = route.request().method();
+  if (method === 'GET') {
     const receipt = state.receipts.find((r) => r.id === id);
     if (!receipt) return fulfillJson(route, 404, { detail: 'Receipt not found' });
     return fulfillJson(route, 200, receipt);
   }
-  if (route.request().method() === 'DELETE') {
+  if (method === 'PATCH') {
+    const receipt = state.receipts.find((r) => r.id === id);
+    if (!receipt) return fulfillJson(route, 404, { detail: 'Receipt not found' });
+    const payload = JSON.parse(route.request().postData() || '{}') as Record<string, unknown>;
+    applyReceiptHeaderPatch(receipt, payload, state);
+    return fulfillJson(route, 200, receipt);
+  }
+  if (method === 'DELETE') {
     state.receipts = state.receipts.filter((r) => r.id !== id);
     return route.fulfill({ status: 204 });
   }

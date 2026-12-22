@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { RefreshCw, Trash2 } from 'lucide-react';
+import { Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import {
   AlertBanner,
   Button,
@@ -40,6 +40,7 @@ interface ReceiptsFeedTabProps {
   onDeleteReceipt: (id: number) => Promise<void>;
   onReprocessReceipt: (id: number) => Promise<void>;
   onReceiptLinked?: (updatedReceipt: Receipt) => void | Promise<void>;
+  onOpenReceiptDetail?: (receipt: Receipt) => void;
   onUpdateReceiptItem?: (
     receiptId: number,
     itemId: number,
@@ -65,6 +66,7 @@ export const ReceiptsFeedTab: React.FC<ReceiptsFeedTabProps> = ({
   onDeleteReceipt,
   onReprocessReceipt,
   onReceiptLinked,
+  onOpenReceiptDetail,
   onUpdateReceiptItem,
 }) => {
   const [pendingFile, setPendingFile] = useState<File | null>(null);
@@ -118,6 +120,7 @@ export const ReceiptsFeedTab: React.FC<ReceiptsFeedTabProps> = ({
         onDeleteReceipt={onDeleteReceipt}
         onReprocessReceipt={onReprocessReceipt}
         onReceiptLinked={onReceiptLinked}
+        onOpenReceiptDetail={onOpenReceiptDetail}
         onUpdateReceiptItem={onUpdateReceiptItem}
       />
     </div>
@@ -170,6 +173,7 @@ interface ReceiptFeedListProps {
   onDeleteReceipt: (id: number) => Promise<void>;
   onReprocessReceipt: (id: number) => Promise<void>;
   onReceiptLinked?: (updatedReceipt: Receipt) => void | Promise<void>;
+  onOpenReceiptDetail?: (receipt: Receipt) => void;
   onUpdateReceiptItem?: ReceiptsFeedTabProps['onUpdateReceiptItem'];
 }
 
@@ -185,6 +189,7 @@ function ReceiptFeedList({
   onDeleteReceipt,
   onReprocessReceipt,
   onReceiptLinked,
+  onOpenReceiptDetail,
   onUpdateReceiptItem,
 }: ReceiptFeedListProps) {
   if (loading && !receipts.length) {
@@ -222,6 +227,7 @@ function ReceiptFeedList({
           onDeleteReceipt={onDeleteReceipt}
           onReprocessReceipt={onReprocessReceipt}
           onReceiptLinked={onReceiptLinked}
+          onOpenReceiptDetail={onOpenReceiptDetail}
           onUpdateReceiptItem={onUpdateReceiptItem}
         />
       ))}
@@ -239,6 +245,7 @@ interface ReceiptFeedRowProps {
   onDeleteReceipt: (id: number) => Promise<void>;
   onReprocessReceipt: (id: number) => Promise<void>;
   onReceiptLinked?: (updatedReceipt: Receipt) => void | Promise<void>;
+  onOpenReceiptDetail?: (receipt: Receipt) => void;
   onUpdateReceiptItem?: (
     receiptId: number,
     itemId: number,
@@ -256,6 +263,7 @@ function ReceiptFeedRow({
   onDeleteReceipt,
   onReprocessReceipt,
   onReceiptLinked,
+  onOpenReceiptDetail,
   onUpdateReceiptItem,
 }: ReceiptFeedRowProps) {
   const isPayslip = isPayslipDocument(r.document_type);
@@ -307,6 +315,7 @@ function ReceiptFeedRow({
         updatingItemId={updatingItemId}
         onReprocessReceipt={onReprocessReceipt}
         onReceiptLinked={onReceiptLinked}
+        onOpenReceiptDetail={onOpenReceiptDetail}
         onUpdateReceiptItem={onUpdateReceiptItem}
       />
     </CollapsibleSection>
@@ -387,6 +396,7 @@ function ReceiptFeedRowDetails({
   updatingItemId,
   onReprocessReceipt,
   onReceiptLinked,
+  onOpenReceiptDetail,
   onUpdateReceiptItem,
 }: {
   receipt: Receipt;
@@ -395,6 +405,7 @@ function ReceiptFeedRowDetails({
   updatingItemId?: number | null;
   onReprocessReceipt: (id: number) => Promise<void>;
   onReceiptLinked?: (updatedReceipt: Receipt) => void | Promise<void>;
+  onOpenReceiptDetail?: (receipt: Receipt) => void;
   onUpdateReceiptItem?: ReceiptFeedRowProps['onUpdateReceiptItem'];
 }) {
   const orderNumber = r.order_number;
@@ -421,6 +432,20 @@ function ReceiptFeedRowDetails({
           isParsing={reprocessingId === r.id}
           onReprocessReceipt={onReprocessReceipt}
         />
+      )}
+      {r.transaction_id == null && onOpenReceiptDetail && (
+        <div className="flex justify-end">
+          <Button
+            variant="outline"
+            size="xs"
+            icon={<Pencil className="w-3 h-3" />}
+            onClick={() => onOpenReceiptDetail(r)}
+            data-testid={`edit-receipt-details-${r.id}`}
+            className="min-h-[44px] sm:min-h-[32px] w-full sm:w-auto"
+          >
+            Edit details
+          </Button>
+        </div>
       )}
       {r.transaction_id == null && <ReceiptCandidatesPanel receipt={r} onLinked={onReceiptLinked} />}
       <ReceiptItemsEditor receipt={r} updatingItemId={updatingItemId} onUpdateItem={onUpdateReceiptItem} />
