@@ -10,6 +10,7 @@ export default defineConfig({
     react(),
     VitePWA({
       selfDestroying: true,
+      injectRegister: false,
       registerType: 'autoUpdate',
       includeAssets: [
         'favicon.svg',

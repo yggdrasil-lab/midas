@@ -52,6 +52,107 @@ const MOBILE_NAV_TABS = [
   { id: 'tools', label: 'Tools', icon: <Wrench className="w-4 h-4" /> },
 ];
 
+export interface LoadDataOptions {
+  includeCategories?: boolean;
+}
+
+export const INITIAL_LOAD_OPTIONS: LoadDataOptions = {
+  includeCategories: false,
+};
+
+export const DESKTOP_MEDIA_QUERY = '(min-width: 1024px)';
+
+export interface MidasLoadDeps {
+  fetchRunwayFn: () => Promise<RunwayData>;
+  fetchReceiptsFn: () => Promise<Receipt[]>;
+  refreshCategoriesFn: () => Promise<void> | void;
+  clearCachesFn: () => Promise<unknown>;
+  setLoading: (loading: boolean) => void;
+  setError: (error: string | null) => void;
+  setData: (data: RunwayData | null) => void;
+  setNeedsReviewReceiptsCount: (count: number) => void;
+  setPendingReceiptsCount: (count: number) => void;
+  setSessionExpired: (expired: boolean) => void;
+  bumpBudgetRefreshKey: () => void;
+}
+
+function getIsDesktopMatch(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
+}
+
+/**
+ * Tracks whether the viewport matches the desktop breakpoint so responsive views
+ * mount a single widget instance instead of duplicating hidden/visible trees.
+ */
+export function useIsDesktop(): boolean {
+  const [isDesktop, setIsDesktop] = useState<boolean>(getIsDesktopMatch);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mediaQuery = window.matchMedia(DESKTOP_MEDIA_QUERY);
+    const handleChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
+    setIsDesktop(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
+
+  return isDesktop;
+}
+
+/**
+ * Loads runway metrics and receipt attention counts, optionally skipping category
+ * refresh on initial mount because CategoryProvider already fetches categories once.
+ */
+export async function runMidasLoad(
+  deps: MidasLoadDeps,
+  options: LoadDataOptions = {}
+): Promise<void> {
+  const { includeCategories = true } = options;
+  deps.setLoading(true);
+  deps.setError(null);
+  try {
+    const [res, receiptRows] = await Promise.all([
+      deps.fetchRunwayFn(),
+      deps.fetchReceiptsFn().catch((receiptErr) => {
+        console.warn('Failed to fetch receipt attention counts:', receiptErr);
+        return [] as Receipt[];
+      }),
+    ]);
+    deps.setData(res);
+    deps.setNeedsReviewReceiptsCount(receiptRows.filter((r) => r.status === 'needs_review').length);
+    deps.setPendingReceiptsCount(receiptRows.filter((r) => isReceiptPending(r)).length);
+    deps.setSessionExpired(false);
+    deps.bumpBudgetRefreshKey();
+    if (includeCategories) {
+      void deps.refreshCategoriesFn();
+    }
+  } catch (err) {
+    console.error(err);
+    if (isSessionExpiredError(err)) {
+      deps.setSessionExpired(true);
+    } else {
+      deps.setError(err instanceof Error ? err.message : 'Failed to load runway metrics');
+    }
+    deps.setData(null);
+  } finally {
+    deps.setLoading(false);
+  }
+}
+
+/**
+ * Clears browser caches before reloading runway metrics and category taxonomy.
+ */
+export async function runMidasManualRefresh(deps: MidasLoadDeps): Promise<void> {
+  deps.setLoading(true);
+  await deps.clearCachesFn();
+  await runMidasLoad(deps);
+}
+
 function useMidasAppState() {
   const { refreshCategories } = useCategories();
   const [data, setData] = useState<RunwayData | null>(null);
@@ -66,45 +167,27 @@ function useMidasAppState() {
   const [pendingReceiptsCount, setPendingReceiptsCount] = useState(0);
   const [needsReviewReceiptsCount, setNeedsReviewReceiptsCount] = useState(0);
 
-  const loadData = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [res, receiptRows] = await Promise.all([
-        fetchRunway(),
-        fetchReceipts().catch((receiptErr) => {
-          console.warn('Failed to fetch receipt attention counts:', receiptErr);
-          return [] as Receipt[];
-        }),
-      ]);
-      setData(res);
-      setNeedsReviewReceiptsCount(receiptRows.filter((r) => r.status === 'needs_review').length);
-      setPendingReceiptsCount(receiptRows.filter((r) => isReceiptPending(r)).length);
-      setSessionExpired(false);
-      setBudgetRefreshKey((prev) => prev + 1);
-      void refreshCategories();
-    } catch (err) {
-      console.error(err);
-      if (isSessionExpiredError(err)) {
-        setSessionExpired(true);
-      } else {
-        setError(err instanceof Error ? err.message : 'Failed to load runway metrics');
-      }
-      setData(null);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const makeLoadDeps = (): MidasLoadDeps => ({
+    fetchRunwayFn: fetchRunway,
+    fetchReceiptsFn: fetchReceipts,
+    refreshCategoriesFn: refreshCategories,
+    clearCachesFn: clearBrowserCaches,
+    setLoading,
+    setError,
+    setData,
+    setNeedsReviewReceiptsCount,
+    setPendingReceiptsCount,
+    setSessionExpired,
+    bumpBudgetRefreshKey: () => setBudgetRefreshKey((prev) => prev + 1),
+  });
+
+  const loadData = (options?: LoadDataOptions) => runMidasLoad(makeLoadDeps(), options);
 
   useEffect(() => {
-    void loadData();
+    void loadData(INITIAL_LOAD_OPTIONS);
   }, []);
 
-  const handleRefresh = async () => {
-    setLoading(true);
-    await clearBrowserCaches();
-    await loadData();
-  };
+  const handleRefresh = () => runMidasManualRefresh(makeLoadDeps());
 
   return {
     data, loading, sessionExpired, error, activeTab, setActiveTab,
@@ -114,8 +197,9 @@ function useMidasAppState() {
   };
 }
 
-const MidasTabContent: React.FC<{
+export const MidasTabContent: React.FC<{
   activeTab: MidasTab;
+  isDesktop: boolean;
   runway: RunwayData;
   budgetRefreshKey: number;
   pendingReceiptsCount: number;
@@ -126,7 +210,7 @@ const MidasTabContent: React.FC<{
   onOpenReceipts: () => void;
   onOpenData: () => void;
 }> = ({
-  activeTab, runway, budgetRefreshKey, pendingReceiptsCount, needsReviewReceiptsCount,
+  activeTab, isDesktop, runway, budgetRefreshKey, pendingReceiptsCount, needsReviewReceiptsCount,
   onRefresh, onSelectTab, onOpenQuickLog, onOpenReceipts, onOpenData,
 }) => {
   switch (activeTab) {
@@ -144,12 +228,11 @@ const MidasTabContent: React.FC<{
             <WeeklyBurnTracker data={runway} onQuickLogClick={onOpenQuickLog} onBudgetChanged={onRefresh} />
           </div>
           <div className="lg:col-span-7 space-y-4 lg:space-y-6">
-            <div className="hidden lg:block">
-              <CategorySpendingBreakdown onRefreshRunway={onRefresh} />
-            </div>
-            <div className="lg:hidden">
-              <CategorySpendingBreakdown compact onRefreshRunway={onRefresh} onViewAllBudgetsClick={() => onSelectTab('budgets')} />
-            </div>
+            <CategorySpendingBreakdown
+              compact={!isDesktop}
+              onRefreshRunway={onRefresh}
+              onViewAllBudgetsClick={isDesktop ? undefined : () => onSelectTab('budgets')}
+            />
           </div>
         </div>
       );
@@ -230,6 +313,7 @@ function useMidasSwUpdate() {
  */
 export const App: React.FC = () => {
   const s = useMidasAppState();
+  const isDesktop = useIsDesktop();
   const { needRefresh, applyUpdate, dismissUpdate } = useMidasSwUpdate();
 
   return (
@@ -282,6 +366,7 @@ export const App: React.FC = () => {
           )}
           <MidasTabContent
             activeTab={s.activeTab}
+            isDesktop={isDesktop}
             runway={s.data}
             budgetRefreshKey={s.budgetRefreshKey}
             pendingReceiptsCount={s.pendingReceiptsCount}
