@@ -235,6 +235,22 @@ describe('Midas App load speed optimizations', () => {
     expect(callOrder).toContain('refreshCategories');
   });
 
+  it('reloads metrics and resets loading state even when clearCachesFn rejects', async () => {
+    const cacheErr = new Error('Cache delete failed');
+    const { deps, state } = makeDeps({
+      clearCachesFn: vi.fn(async () => {
+        throw cacheErr;
+      }),
+    });
+
+    await expect(runMidasManualRefresh(deps)).rejects.toThrow('Cache delete failed');
+
+    expect(deps.clearCachesFn).toHaveBeenCalledTimes(1);
+    expect(deps.fetchRunwayFn).toHaveBeenCalledTimes(1);
+    expect(deps.refreshCategoriesFn).toHaveBeenCalledTimes(1);
+    expect(state.loading.at(-1)).toBe(false);
+  });
+
   it('propagates SessionExpiredError to sessionExpired state without swallowing', async () => {
     const expiredErr = new SessionExpiredError('Session expired');
     const { deps, state } = makeDeps({

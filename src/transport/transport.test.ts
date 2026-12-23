@@ -3,6 +3,7 @@ import { FakeHttpAdapter } from './fakeHttpAdapter';
 import {
   authHttpAdapter,
   createPlutusTransport,
+  isApiRoutingError,
   isMidasApiError,
   isSessionExpiredError,
   MidasApiError,
@@ -80,8 +81,8 @@ describe('Plutus HTTP transport seam', () => {
           expect(err).toBeInstanceOf(MidasApiError);
           const apiErr = err as MidasApiError;
           expect(apiErr.status).toBe(422);
-          expect(apiErr.detail).toBe('Input should be greater than 0; Field required');
-          expect(apiErr.message).toBe('Input should be greater than 0; Field required');
+          expect(apiErr.detail).toBe('body.amount: Input should be greater than 0; body.merchant: Field required');
+          expect(apiErr.message).toBe('body.amount: Input should be greater than 0; body.merchant: Field required');
         }
       );
     });
@@ -133,6 +134,49 @@ describe('Plutus HTTP transport seam', () => {
       await expectReject(transport.fetchRunway(), (err) => {
         expect(isSessionExpiredError(err)).toBe(true);
         expect(isMidasApiError(err)).toBe(false);
+      });
+    });
+
+    it('fails loudly with SessionExpiredError on 401 responses via assertApiResponse', async () => {
+      const adapter = new FakeHttpAdapter().enqueueEmpty(401, 'Unauthorized');
+      const transport = createPlutusTransport(adapter);
+
+      await expectReject(transport.fetchRunway(), (err) => {
+        expect(isSessionExpiredError(err)).toBe(true);
+        expect(isMidasApiError(err)).toBe(false);
+      });
+    });
+
+    it('fails loudly with ApiRoutingError on unexpected HTML responses via assertApiResponse', async () => {
+      const adapter = new FakeHttpAdapter().enqueueResponse(
+        new Response('<!doctype html><html><body>SPA</body></html>', {
+          status: 200,
+          statusText: 'OK',
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        })
+      );
+      const transport = createPlutusTransport(adapter);
+
+      await expectReject(transport.fetchRunway(), (err) => {
+        expect(isApiRoutingError(err)).toBe(true);
+        expect(isMidasApiError(err)).toBe(false);
+      });
+    });
+
+    it('decodes FastAPI message payloads via shared extractFastApiErrorDetail', async () => {
+      const adapter = new FakeHttpAdapter().enqueueJson(
+        { message: 'Ledger is locked' },
+        409,
+        {},
+        'Conflict'
+      );
+      const transport = createPlutusTransport(adapter);
+
+      await expectReject(transport.fetchRunway(), (err) => {
+        expect(isMidasApiError(err)).toBe(true);
+        const apiErr = err as MidasApiError;
+        expect(apiErr.detail).toBe('Ledger is locked');
+        expect(apiErr.message).toBe('Ledger is locked');
       });
     });
   });
