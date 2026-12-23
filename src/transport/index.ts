@@ -2,11 +2,14 @@ import { createAccountsTransport } from './accounts';
 import { createAnalyticsTransport } from './analytics';
 import { createCategoriesTransport } from './categories';
 import {
+  ApiRoutingError,
   appendPeriodParams,
+  assertApiResponse,
   authHttpAdapter,
   createHttpClient,
   HttpAdapter,
   HttpClient,
+  isApiRoutingError,
   isMidasApiError,
   isSessionExpiredError,
   MidasApiError,
@@ -20,9 +23,12 @@ import {
 } from './transactions';
 
 export {
+  ApiRoutingError,
   appendPeriodParams,
+  assertApiResponse,
   authHttpAdapter,
   createHttpClient,
+  isApiRoutingError,
   isMidasApiError,
   isSessionExpiredError,
   MidasApiError,

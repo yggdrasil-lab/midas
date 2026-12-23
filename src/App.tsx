@@ -18,6 +18,9 @@ import {
   SessionExpiredBanner,
   clearBrowserCaches,
   isSessionExpiredError,
+  unregisterStaleServiceWorkers,
+  useAppResumeRefresh,
+  useIsDesktop,
   usePwaUpdate,
 } from '@yggdrasil-lab/ui';
 import { AccountView } from './components/AccountView';
@@ -59,7 +62,7 @@ export const INITIAL_LOAD_OPTIONS: LoadDataOptions = {
   includeCategories: false,
 };
 
-export const DESKTOP_MEDIA_QUERY = '(min-width: 1024px)';
+export { unregisterStaleServiceWorkers };
 
 export interface MidasLoadDeps {
   fetchRunwayFn: () => Promise<RunwayData>;
@@ -73,34 +76,6 @@ export interface MidasLoadDeps {
   setPendingReceiptsCount: (count: number) => void;
   setSessionExpired: (expired: boolean) => void;
   bumpBudgetRefreshKey: () => void;
-}
-
-function getIsDesktopMatch(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-    return false;
-  }
-  return window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
-}
-
-/**
- * Tracks whether the viewport matches the desktop breakpoint so responsive views
- * mount a single widget instance instead of duplicating hidden/visible trees.
- */
-export function useIsDesktop(): boolean {
-  const [isDesktop, setIsDesktop] = useState<boolean>(getIsDesktopMatch);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return;
-    }
-    const mediaQuery = window.matchMedia(DESKTOP_MEDIA_QUERY);
-    const handleChange = (event: MediaQueryListEvent) => setIsDesktop(event.matches);
-    setIsDesktop(mediaQuery.matches);
-    mediaQuery.addEventListener('change', handleChange);
-    return () => mediaQuery.removeEventListener('change', handleChange);
-  }, []);
-
-  return isDesktop;
 }
 
 /**
@@ -148,8 +123,11 @@ export async function runMidasLoad(
  */
 export async function runMidasManualRefresh(deps: MidasLoadDeps): Promise<void> {
   deps.setLoading(true);
-  await deps.clearCachesFn();
-  await runMidasLoad(deps);
+  try {
+    await deps.clearCachesFn();
+  } finally {
+    await runMidasLoad(deps);
+  }
 }
 
 function useMidasAppState() {
@@ -185,6 +163,10 @@ function useMidasAppState() {
   useEffect(() => {
     void loadData(INITIAL_LOAD_OPTIONS);
   }, []);
+
+  useAppResumeRefresh(() => {
+    void loadData();
+  });
 
   const handleRefresh = () => runMidasManualRefresh(makeLoadDeps());
 
@@ -292,26 +274,9 @@ const MidasStatusBanners: React.FC<{
   </>
 );
 
-/**
- * Passively unregisters any stale service worker registrations without registering
- * a new worker or wiping CacheStorage on mount.
- */
-export async function unregisterStaleServiceWorkers(): Promise<number> {
-  if (
-    typeof navigator === 'undefined' ||
-    !('serviceWorker' in navigator) ||
-    typeof navigator.serviceWorker?.getRegistrations !== 'function'
-  ) {
-    return 0;
-  }
-  const regs = await navigator.serviceWorker.getRegistrations();
-  const results = await Promise.allSettled(regs.map((reg) => reg.unregister()));
-  return results.filter((res) => res.status === 'fulfilled' && res.value === true).length;
-}
-
 function useMidasSwUpdate() {
   useEffect(() => {
-    void unregisterStaleServiceWorkers().catch((err) => {
+    void unregisterStaleServiceWorkers((err) => {
       console.error('Stale service worker unregister error:', err);
     });
   }, []);

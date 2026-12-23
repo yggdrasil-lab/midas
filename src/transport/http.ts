@@ -1,11 +1,21 @@
 import {
+  ApiRoutingError,
+  assertApiResponse,
   authFetch,
+  extractFastApiErrorDetail,
+  isApiRoutingError,
   isSessionExpiredError,
   SessionExpiredError,
 } from '@yggdrasil-lab/ui';
 import { PeriodType } from '../types';
 
-export { isSessionExpiredError, SessionExpiredError };
+export {
+  ApiRoutingError,
+  assertApiResponse,
+  isApiRoutingError,
+  isSessionExpiredError,
+  SessionExpiredError,
+};
 
 export interface HttpAdapter {
   fetch(input: string, init?: RequestInit): Promise<Response>;
@@ -51,38 +61,22 @@ interface ExtractedErrorDetail {
   hasBodyDetail: boolean;
 }
 
-function formatDetailEntry(entry: unknown): string {
-  if (!entry || typeof entry !== 'object' || !('msg' in entry)) return '';
-  const msg = (entry as { msg?: unknown }).msg;
-  return typeof msg === 'string' ? msg.trim() : '';
-}
-
-function formatDetailField(rawDetail: unknown): string | null {
-  if (typeof rawDetail === 'string' && rawDetail.trim()) {
-    return rawDetail.trim();
-  }
-  if (!Array.isArray(rawDetail)) return null;
-  const messages = rawDetail.map(formatDetailEntry).filter((msg) => msg.length > 0);
-  return messages.length > 0 ? messages.join('; ') : null;
-}
-
-function parseJsonDetail(rawText: string): string | null {
+function parseJsonPayload(rawText: string): unknown {
   try {
-    const parsed: unknown = JSON.parse(rawText);
-    if (!parsed || typeof parsed !== 'object' || !('detail' in parsed)) {
-      return null;
-    }
-    return formatDetailField((parsed as { detail?: unknown }).detail);
+    return JSON.parse(rawText) as unknown;
   } catch {
-    return null;
+    return rawText;
   }
 }
 
 export async function extractErrorDetail(res: Response): Promise<ExtractedErrorDetail> {
   const rawText = (await res.text().catch(() => '')).trim();
   if (rawText) {
-    const jsonDetail = parseJsonDetail(rawText);
-    return { detail: jsonDetail ?? rawText, hasBodyDetail: true };
+    const parsed = parseJsonPayload(rawText);
+    return {
+      detail: extractFastApiErrorDetail(parsed, rawText),
+      hasBodyDetail: true,
+    };
   }
   const fallback = res.statusText.trim() || `HTTP ${res.status}`;
   return { detail: fallback, hasBodyDetail: false };
@@ -175,6 +169,7 @@ async function executeRequest(
 ): Promise<Response> {
   const { fallbackError, ...fetchInit } = init ?? {};
   const res = await adapter.fetch(buildClientUrl(baseUrl, path), fetchInit);
+  assertApiResponse(res);
   if (!res.ok) {
     throw await toMidasApiError(res, path, fallbackError);
   }
