@@ -7,7 +7,6 @@ import {
   PlusCircle,
   Wrench,
 } from 'lucide-react';
-import { useRegisterSW } from 'virtual:pwa-register/react';
 import {
   AlertBanner,
   AppHeader,
@@ -293,18 +292,30 @@ const MidasStatusBanners: React.FC<{
   </>
 );
 
+/**
+ * Passively unregisters any stale service worker registrations without registering
+ * a new worker or wiping CacheStorage on mount.
+ */
+export async function unregisterStaleServiceWorkers(): Promise<number> {
+  if (
+    typeof navigator === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    typeof navigator.serviceWorker?.getRegistrations !== 'function'
+  ) {
+    return 0;
+  }
+  const regs = await navigator.serviceWorker.getRegistrations();
+  const results = await Promise.allSettled(regs.map((reg) => reg.unregister()));
+  return results.filter((res) => res.status === 'fulfilled' && res.value === true).length;
+}
+
 function useMidasSwUpdate() {
-  const [swRegistration, setSwRegistration] = useState<ServiceWorkerRegistration | null>(null);
-  const { needRefresh: [swNeedRefresh, setSwNeedRefresh], updateServiceWorker } = useRegisterSW({
-    onRegisteredSW(_swUrl, registration) { if (registration) setSwRegistration(registration); },
-    onRegisterError(err) { console.error('Service worker registration error:', err); },
-  });
-  return usePwaUpdate({
-    externalNeedRefresh: swNeedRefresh,
-    onExternalNeedRefreshChange: setSwNeedRefresh,
-    updateServiceWorker,
-    registration: swRegistration,
-  });
+  useEffect(() => {
+    void unregisterStaleServiceWorkers().catch((err) => {
+      console.error('Stale service worker unregister error:', err);
+    });
+  }, []);
+  return usePwaUpdate();
 }
 
 /**
