@@ -63,7 +63,14 @@ const StatementConfigFields: React.FC<{
       <TextInput type="text" value={accountName} onChange={(e) => onAccountNameChange(e.target.value)} placeholder="e.g. ANZ Freedom" variant="brand" />
     </FormField>
     <FormField label="Account Type">
-      <SelectInput value={accountType} onChange={(e) => onAccountTypeChange(e.target.value)} options={ACCOUNT_TYPE_OPTIONS} variant="brand" />
+      <SelectInput
+        value={accountType}
+        onChange={(e) => onAccountTypeChange(e.target.value)}
+        options={ACCOUNT_TYPE_OPTIONS}
+        variant="brand"
+        aria-label="Account Type"
+        data-testid="statement-account-type-select"
+      />
     </FormField>
     <FormField label="Currency">
       <TextInput type="text" maxLength={3} value={currency} onChange={(e) => onCurrencyChange(e.target.value.toUpperCase())} placeholder="NZD, SGD, USD" list="common-currencies" variant="brand" className="font-mono uppercase" />

@@ -280,7 +280,82 @@ function handleUpdateRule(route: Route, state: MockApiState): Promise<void> {
   return fulfillJson(route, 200, updated);
 }
 
+function handleStatementUpload(route: Route, state: MockApiState): Promise<void> {
+  const url = new URL(route.request().url());
+  const isCommit = url.searchParams.get('commit') === 'true';
+  const accountIdParam = url.searchParams.get('account_id');
+  const requestedAccountName = url.searchParams.get('account_name');
+  const matched =
+    state.accounts.find(
+      (a) => a.account_type === 'credit_card' && a.institution.toLowerCase().includes('dbs')
+    ) || null;
+  const matchedId = matched ? matched.id : 10;
+  const matchedName = matched ? matched.name : 'DBS Visa Platinum';
+  const basePayload = {
+    institution: 'DBS Bank',
+    account_number_masked: 'XXXX-XXXX-XXXX-1001',
+    account_name: 'DBS Visa Platinum',
+    account_type: 'credit_card',
+    start_date: '2026-10-01',
+    end_date: '2026-10-31',
+    opening_balance: -820.5,
+    closing_balance: -1245.75,
+    closing_balance_is_credit: false,
+    currency: 'SGD',
+    transaction_count: 27,
+    transactions: [
+      {
+        transaction_date: '2026-10-04',
+        amount: -64.2,
+        merchant: 'SYNTHETIC GROCER',
+        raw_description: 'SYNTHETIC GROCER SG',
+        category: 'Groceries',
+        currency: 'SGD',
+      },
+      {
+        transaction_date: '2026-10-12',
+        amount: -18.5,
+        merchant: 'METRO CAFE',
+        raw_description: 'METRO CAFE SINGAPORE',
+        category: 'Food',
+        currency: 'SGD',
+      },
+    ],
+    matched_account_id: matchedId,
+    matched_account_name: matchedName,
+    account_match_reason: 'account_number_last4',
+  };
+
+  if (!isCommit) {
+    return fulfillJson(route, 200, { ...basePayload, committed: false });
+  }
+
+  const parsedAccountId = accountIdParam ? Number(accountIdParam) : null;
+  const linkedAccount = parsedAccountId
+    ? state.accounts.find((a) => a.id === parsedAccountId)
+    : null;
+  const accountCreated = parsedAccountId === null;
+  const committedAccountName = accountCreated
+    ? requestedAccountName || basePayload.account_name
+    : linkedAccount?.name || matchedName;
+
+  return fulfillJson(route, 200, {
+    ...basePayload,
+    committed: true,
+    account_id: accountCreated ? 99 : parsedAccountId,
+    committed_account_name: committedAccountName,
+    account_created: accountCreated,
+    transactions_created: 27,
+    transactions_skipped: 0,
+    snapshot_upserted: true,
+  });
+}
+
 export async function registerTransactionRoutes(page: Page, state: MockApiState): Promise<void> {
+  await page.route('**/api/integrations/statement**', (route) =>
+    handleStatementUpload(route, state)
+  );
+
   await page.route(/\/api\/transactions(\/.*|\?.*)?$/, (route) => {
     const reqUrl = route.request().url();
     const method = route.request().method();

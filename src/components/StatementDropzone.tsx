@@ -7,48 +7,11 @@ import {
   uploadStatement,
 } from '../transport';
 import { Account, InstitutionInfo, StatementParseResult } from '../types';
+import { resolveParsedAccountMetadata } from './statements/statementMetadata';
 import { StatementPreviewCard } from './statements/StatementPreviewCard';
 
 interface StatementDropzoneProps {
   onSuccess: () => void;
-}
-
-/**
- * Bank and brokerage statement dropzone with dry-run inspection,
- * institution auto-detection, and ledger anchoring.
- */
-function resolveParsedAccountMetadata(
-  res: StatementParseResult,
-  institutionsList: InstitutionInfo[]
-) {
-  const detected = res.institution && res.institution !== 'Unknown' ? res.institution : '';
-  const match = detected
-    ? institutionsList.find((i) => i.name.toLowerCase() === detected.toLowerCase())
-    : undefined;
-  const tier: Account['tier'] = match ? match.default_tier : 'cash';
-  const accountType = match ? match.default_type : 'checking';
-  const currency =
-    res.currency?.trim().toUpperCase() || match?.currency || 'NZD';
-  const typeLabel = accountType.charAt(0).toUpperCase() + accountType.slice(1);
-  const accountName = res.account_name
-    ? detected
-      ? `${detected} ${res.account_name}`
-      : res.account_name
-    : detected
-      ? `${detected} ${typeLabel}`
-      : 'Bank Checking';
-
-  return {
-    detected,
-    tier,
-    accountType,
-    currency,
-    accountName,
-    closingBalanceInput:
-      res.closing_balance !== null && res.closing_balance !== undefined
-        ? String(res.closing_balance)
-        : '',
-  };
 }
 
 type StatementActionSetters = {
@@ -57,6 +20,9 @@ type StatementActionSetters = {
   setAccountType: (v: string) => void;
   setAccountName: (v: string) => void;
   setCurrency: (v: string) => void;
+  setSelectedAccountId: (v: number | undefined) => void;
+  setAutoMatchedReason: (v: string | null) => void;
+  setCommitResult: (v: StatementParseResult | null) => void;
   setLoading: (v: boolean) => void;
   setError: (v: string | null) => void;
   setParseResult: (v: StatementParseResult | null) => void;
@@ -65,17 +31,87 @@ type StatementActionSetters = {
   setFile: (v: File | null) => void;
 };
 
-async function runStatementParse(file: File, institutionsList: InstitutionInfo[], setters: StatementActionSetters) {
-  setters.setLoading(true); setters.setCommitted(false); setters.setError(null);
+async function runStatementParse(
+  file: File,
+  selectedAccountId: number | undefined,
+  institutionsList: InstitutionInfo[],
+  setters: StatementActionSetters
+) {
+  setters.setLoading(true);
+  setters.setCommitted(false);
+  setters.setCommitResult(null);
+  setters.setError(null);
   try {
-    const res = await uploadStatement(file, 'auto', false);
+    const res = await uploadStatement(file, 'auto', false, selectedAccountId);
     const meta = resolveParsedAccountMetadata(res, institutionsList);
-    setters.setParseResult(res); setters.setInstitution(meta.detected); setters.setTier(meta.tier);
-    setters.setAccountType(meta.accountType); setters.setCurrency(meta.currency);
-    setters.setClosingBalanceInput(meta.closingBalanceInput); setters.setAccountName(meta.accountName);
+    setters.setParseResult(res);
+    setters.setInstitution(meta.detected);
+    setters.setTier(meta.tier);
+    setters.setAccountType(meta.accountType);
+    setters.setCurrency(meta.currency);
+    setters.setClosingBalanceInput(meta.closingBalanceInput);
+    setters.setAccountName(meta.accountName);
+    if (selectedAccountId === undefined && res.matched_account_id != null) {
+      setters.setSelectedAccountId(res.matched_account_id);
+      setters.setAutoMatchedReason(res.account_match_reason ?? 'matched');
+    } else {
+      setters.setAutoMatchedReason(null);
+    }
   } catch (err) {
     setters.setError(err instanceof Error ? err.message : 'Statement parsing failed');
-  } finally { setters.setLoading(false); }
+  } finally {
+    setters.setLoading(false);
+  }
+}
+
+async function runStatementCommit(opts: {
+  file: File;
+  institution: string;
+  selectedAccountId: number | undefined;
+  tier: Account['tier'];
+  accountType: string;
+  accountName: string;
+  currency: string;
+  closingBalanceInput: string;
+  parseResult: StatementParseResult | null;
+  refreshMetadata: () => Promise<void>;
+  onSuccess: () => void;
+  setters: StatementActionSetters;
+}) {
+  const { setters } = opts;
+  setters.setLoading(true);
+  setters.setError(null);
+  try {
+    const balanceToCommit =
+      opts.closingBalanceInput.trim() !== '' ? parseFloat(opts.closingBalanceInput) : undefined;
+    const targetInst = opts.institution.trim() || opts.parseResult?.institution || 'Unknown';
+    const committedRes = await uploadStatement(
+      opts.file, targetInst, true, opts.selectedAccountId, balanceToCommit,
+      opts.tier, opts.accountType, opts.accountName.trim() || undefined, opts.currency.trim() || undefined
+    );
+    setters.setCommitResult(committedRes);
+    setters.setCommitted(true);
+    void opts.refreshMetadata();
+    opts.onSuccess();
+  } catch (err) {
+    setters.setError(err instanceof Error ? err.message : 'Failed to commit statement to ledger');
+  } finally {
+    setters.setLoading(false);
+  }
+}
+
+function resetStatementState(setters: StatementActionSetters) {
+  setters.setFile(null);
+  setters.setParseResult(null);
+  setters.setCommitResult(null);
+  setters.setAutoMatchedReason(null);
+  setters.setSelectedAccountId(undefined);
+  setters.setInstitution('');
+  setters.setAccountName('');
+  setters.setCurrency('NZD');
+  setters.setClosingBalanceInput('');
+  setters.setCommitted(false);
+  setters.setError(null);
 }
 
 function useStatementDropzoneActions(opts: {
@@ -89,6 +125,7 @@ function useStatementDropzoneActions(opts: {
   closingBalanceInput: string;
   institutionsList: InstitutionInfo[];
   parseResult: StatementParseResult | null;
+  refreshMetadata: () => Promise<void>;
   onSuccess: () => void;
   setters: StatementActionSetters;
 }) {
@@ -97,35 +134,32 @@ function useStatementDropzoneActions(opts: {
     setters.setInstitution(val);
     const match = opts.institutionsList.find((i) => i.name.toLowerCase() === val.toLowerCase());
     if (match) {
-      setters.setTier(match.default_tier); setters.setAccountType(match.default_type);
+      setters.setTier(match.default_tier);
+      setters.setAccountType(match.default_type);
       if (match.currency) setters.setCurrency(match.currency);
     }
   };
 
-  const handleConfirmAndSync = async () => {
-    if (!opts.file) return;
-    setters.setLoading(true); setters.setError(null);
-    try {
-      const balanceToCommit = opts.closingBalanceInput.trim() !== '' ? parseFloat(opts.closingBalanceInput) : undefined;
-      const targetInst = opts.institution.trim() || opts.parseResult?.institution || 'Unknown';
-      await uploadStatement(opts.file, targetInst, true, opts.selectedAccountId, balanceToCommit, opts.tier, opts.accountType, opts.accountName.trim() || undefined, opts.currency.trim() || undefined);
-      setters.setCommitted(true); opts.onSuccess();
-    } catch (err) {
-      setters.setError(err instanceof Error ? err.message : 'Failed to commit statement to ledger');
-    } finally { setters.setLoading(false); }
+  const handleTargetAccountChange = (id: number | undefined) => {
+    setters.setSelectedAccountId(id);
+    setters.setAutoMatchedReason(null);
   };
 
-  const handleReset = () => {
-    setters.setFile(null); setters.setParseResult(null); setters.setInstitution('');
-    setters.setAccountName(''); setters.setCurrency('NZD'); setters.setClosingBalanceInput('');
-    setters.setCommitted(false); setters.setError(null);
+  const handleCreateNewInstead = () => {
+    setters.setSelectedAccountId(undefined);
+    setters.setAutoMatchedReason(null);
   };
 
   return {
     handleInstitutionChange,
-    handleParse: () => (opts.file ? runStatementParse(opts.file, opts.institutionsList, setters) : Promise.resolve()),
-    handleConfirmAndSync,
-    handleReset,
+    handleTargetAccountChange,
+    handleCreateNewInstead,
+    handleParse: () =>
+      opts.file
+        ? runStatementParse(opts.file, opts.selectedAccountId, opts.institutionsList, setters)
+        : Promise.resolve(),
+    handleConfirmAndSync: () => (opts.file ? runStatementCommit({ ...opts, file: opts.file }) : Promise.resolve()),
+    handleReset: () => resetStatementState(setters),
   };
 }
 
@@ -152,7 +186,13 @@ function useStatementMetadata() {
     void loadMetadata();
   }, [loadMetadata]);
 
-  return { accounts, institutionsList, metadataError, retryMetadata: loadMetadata };
+  return {
+    accounts,
+    institutionsList,
+    metadataError,
+    retryMetadata: loadMetadata,
+    refreshMetadata: loadMetadata,
+  };
 }
 
 function useStatementDropzoneState(onSuccess: () => void) {
@@ -160,6 +200,7 @@ function useStatementDropzoneState(onSuccess: () => void) {
   const [file, setFile] = useState<File | null>(null);
   const [institution, setInstitution] = useState('');
   const [selectedAccountId, setSelectedAccountId] = useState<number | undefined>(undefined);
+  const [autoMatchedReason, setAutoMatchedReason] = useState<string | null>(null);
   const [tier, setTier] = useState<Account['tier']>('cash');
   const [accountType, setAccountType] = useState<string>('checking');
   const [accountName, setAccountName] = useState<string>('');
@@ -167,22 +208,26 @@ function useStatementDropzoneState(onSuccess: () => void) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [parseResult, setParseResult] = useState<StatementParseResult | null>(null);
+  const [commitResult, setCommitResult] = useState<StatementParseResult | null>(null);
   const [closingBalanceInput, setClosingBalanceInput] = useState<string>('');
   const [committed, setCommitted] = useState(false);
 
   const actions = useStatementDropzoneActions({
-    file, institution, selectedAccountId, tier, accountType, accountName,
-    currency, closingBalanceInput, institutionsList: meta.institutionsList, parseResult, onSuccess,
+    file, institution, selectedAccountId, tier, accountType, accountName, currency,
+    closingBalanceInput, institutionsList: meta.institutionsList, parseResult,
+    refreshMetadata: meta.refreshMetadata, onSuccess,
     setters: {
       setInstitution, setTier, setAccountType, setAccountName, setCurrency,
+      setSelectedAccountId, setAutoMatchedReason, setCommitResult,
       setLoading, setError, setParseResult, setClosingBalanceInput, setCommitted, setFile,
     },
   });
 
   return {
-    ...meta, file, setFile, institution, selectedAccountId, setSelectedAccountId,
+    ...meta, file, setFile, institution, selectedAccountId, autoMatchedReason,
     tier, setTier, accountType, setAccountType, accountName, setAccountName, currency, setCurrency,
-    loading, error, parseResult, closingBalanceInput, setClosingBalanceInput, committed, ...actions,
+    loading, error, parseResult, commitResult, closingBalanceInput, setClosingBalanceInput,
+    committed, ...actions,
   };
 }
 
@@ -197,8 +242,8 @@ const StatementTargetAccountSelect: React.FC<{
       value={selectedAccountId !== undefined ? String(selectedAccountId) : ''}
       onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)}
       variant="brand"
-      containerClassName="w-auto"
-      className="min-h-[38px] py-1.5 text-xs text-slate-300"
+      containerClassName="w-full sm:w-auto max-w-full"
+      className="min-h-[44px] w-full sm:w-auto max-w-full py-2 text-xs text-slate-300"
       aria-label="Target statement account"
     >
       <option value="">Auto-detect / Create New Account</option>
@@ -253,6 +298,7 @@ const StatementUploadDropzone: React.FC<{
         <Button
           variant="secondary"
           size="sm"
+          className="min-h-[44px]"
           loading={loading}
           loadingText="Parsing Statement..."
           icon={<ArrowRight className="w-3.5 h-3.5" />}
@@ -280,7 +326,7 @@ export const StatementDropzone: React.FC<StatementDropzoneProps> = ({ onSuccess 
         subtitle="Drop bank or brokerage PDF/CSV to auto-detect and sync"
         icon={<UploadCloud className="w-4 h-4" />}
         variant="emerald"
-        actions={<StatementTargetAccountSelect accounts={s.accounts} selectedAccountId={s.selectedAccountId} onChange={s.setSelectedAccountId} />}
+        actions={<StatementTargetAccountSelect accounts={s.accounts} selectedAccountId={s.selectedAccountId} onChange={s.handleTargetAccountChange} />}
       />
       <StatementErrorBanners metadataError={s.metadataError} error={s.error} onRetryMetadata={() => void s.retryMetadata()} />
       {!s.parseResult ? (
@@ -288,6 +334,7 @@ export const StatementDropzone: React.FC<StatementDropzoneProps> = ({ onSuccess 
       ) : (
         <StatementPreviewCard
           fileName={s.file?.name} parseResult={s.parseResult} selectedAccountId={s.selectedAccountId}
+          autoMatchedReason={s.autoMatchedReason} commitResult={s.commitResult}
           institution={s.institution} accountName={s.accountName} accountType={s.accountType}
           currency={s.currency} tier={s.tier} closingBalanceInput={s.closingBalanceInput}
           loading={s.loading} committed={s.committed} institutionsList={s.institutionsList}
@@ -295,7 +342,7 @@ export const StatementDropzone: React.FC<StatementDropzoneProps> = ({ onSuccess 
           onAccountNameChange={s.setAccountName} onAccountTypeChange={s.setAccountType}
           onCurrencyChange={s.setCurrency} onTierChange={s.setTier}
           onClosingBalanceChange={s.setClosingBalanceInput} onConfirmAndSync={s.handleConfirmAndSync}
-          onReset={s.handleReset}
+          onCreateNewInstead={s.handleCreateNewInstead} onReset={s.handleReset}
         />
       )}
     </GlassCard>
