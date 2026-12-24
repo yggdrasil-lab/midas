@@ -1,31 +1,5 @@
 import type { MockAccountRecord } from '../mock-types';
 
-export const MOCK_STATEMENT_RESPONSE = {
-  institution: 'ASB',
-  start_date: '2026-10-01',
-  end_date: '2026-10-31',
-  opening_balance: 18500.0,
-  closing_balance: 24000.0,
-  currency: 'NZD',
-  transaction_count: 14,
-  transactions: [
-    {
-      transaction_date: '2026-10-02',
-      amount: -145.5,
-      merchant: 'PAK N SAVE ALBANY',
-      raw_description: 'PAK N SAVE ALBANY',
-      category: 'Groceries',
-    },
-    {
-      transaction_date: '2026-10-05',
-      amount: -12.5,
-      merchant: 'COLUMBUS COFFEE',
-      raw_description: 'COLUMBUS COFFEE',
-      category: 'Food',
-    },
-  ],
-};
-
 export const INITIAL_ACCOUNTS: MockAccountRecord[] = [
   {
     id: 1,

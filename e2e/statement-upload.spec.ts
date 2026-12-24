@@ -1,4 +1,4 @@
-import { expect, devices, test } from '@playwright/test';
+import { expect, devices, type Locator, type Page, test } from '@playwright/test';
 import { setupMockApi } from './helpers/mock-data';
 
 const PLATFORMS = [
@@ -34,11 +34,33 @@ const SYNTHETIC_PDF = {
   buffer: Buffer.from('%PDF-1.4\n% synthetic test statement\n'),
 };
 
-async function assertNoHorizontalOverflow(page: import('@playwright/test').Page) {
+async function assertNoHorizontalOverflow(page: Page) {
   const hasOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
   );
   expect(hasOverflow).toBe(false);
+}
+
+async function openStatementHub(page: Page): Promise<void> {
+  await page.goto('/');
+  const toolsTab = page
+    .locator('header nav button:has-text("Tools"), nav button:has-text("Tools")')
+    .locator('visible=true')
+    .first();
+  await toolsTab.click();
+  await page.getByTestId('tools-workspace-statement').click();
+  await expect(page.locator('text=Statement Ingestion Hub >> visible=true').first()).toBeVisible();
+}
+
+async function captureBannerScreenshot(
+  page: Page,
+  platform: string,
+  filename: string,
+  focusTarget: Locator
+): Promise<void> {
+  await focusTarget.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `screenshots/${platform}/${filename}` });
 }
 
 for (const { name, options } of PLATFORMS) {
@@ -59,15 +81,10 @@ for (const { name, options } of PLATFORMS) {
         });
       });
 
-      await page.goto('/');
-      const toolsTab = page.locator('header nav button:has-text("Tools"), nav button:has-text("Tools")').locator('visible=true').first();
-      await toolsTab.click();
-      await page.getByTestId('tools-workspace-statement').click();
-      await expect(page.locator('text=Statement Ingestion Hub >> visible=true').first()).toBeVisible();
+      await openStatementHub(page);
 
       // 1. Upload synthetic DBS Visa statement and dry-run inspect
-      const fileInput = page.locator('input[type="file"]').first();
-      await fileInput.setInputFiles(SYNTHETIC_PDF);
+      await page.locator('input[type="file"]').first().setInputFiles(SYNTHETIC_PDF);
       await page.getByRole('button', { name: 'Inspect Statement' }).click();
 
       const autoLinkBanner = page.getByTestId('statement-auto-link-banner');
@@ -76,6 +93,7 @@ for (const { name, options } of PLATFORMS) {
       await expect(autoLinkBanner).toContainText('Auto-matched');
       await expect(autoLinkBanner).toContainText('matched by card/account digits');
       await assertNoHorizontalOverflow(page);
+      await captureBannerScreenshot(page, name, '25-statement-autolink.png', autoLinkBanner);
 
       // 2. Click "Create new instead" and verify credit_card type is preserved
       await page.getByTestId('statement-create-new-btn').click();
@@ -84,10 +102,10 @@ for (const { name, options } of PLATFORMS) {
       await expect(accountTypeSelect).toBeVisible();
       await expect(accountTypeSelect).toHaveValue('credit_card');
       await assertNoHorizontalOverflow(page);
+      await captureBannerScreenshot(page, name, '26-statement-config.png', accountTypeSelect);
 
       // 3. Re-select DBS Visa Platinum in the header dropdown and confirm sync
-      const targetSelect = page.getByLabel('Target statement account');
-      await targetSelect.selectOption('10');
+      await page.getByLabel('Target statement account').selectOption('10');
       await expect(autoLinkBanner).toBeVisible();
       await expect(autoLinkBanner).toContainText('Manual link');
       await page.getByTestId('statement-confirm-btn').click();
@@ -99,6 +117,7 @@ for (const { name, options } of PLATFORMS) {
       await expect(feedback).toContainText('27 added, 0 duplicates skipped');
       await expect(feedback).toContainText('Closing balance anchored');
       await assertNoHorizontalOverflow(page);
+      await captureBannerScreenshot(page, name, '27-statement-committed.png', feedback);
     });
   });
 }
