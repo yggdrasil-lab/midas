@@ -17,6 +17,7 @@ export interface Account {
   currency: string;
   expected_annual_return: number;
   is_active: boolean;
+  account_number_last4?: string | null;
   credit_limit?: number | null;
   credit_limit_nzd?: number | null;
   credit_owed_native?: number | null;
@@ -210,13 +211,25 @@ export interface StatementParseResult {
   institution: string;
   account_number_masked?: string;
   account_name?: string;
+  account_type?: AccountType | null;
   start_date?: string;
   end_date?: string;
   opening_balance?: number;
   closing_balance?: number;
+  closing_balance_is_credit?: boolean;
   currency: string;
   transaction_count: number;
   transactions: ParsedTransaction[];
+  matched_account_id?: number | null;
+  matched_account_name?: string | null;
+  account_match_reason?: string | null;
+  committed?: boolean;
+  account_id?: number | null;
+  committed_account_name?: string | null;
+  account_created?: boolean;
+  transactions_created?: number;
+  transactions_skipped?: number;
+  snapshot_upserted?: boolean;
 }
 
 export interface InstitutionInfo {
