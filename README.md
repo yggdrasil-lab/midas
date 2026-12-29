@@ -1,13 +1,26 @@
 # Midas
 
-Mobile-first progressive web app (PWA) framing personal wealth in terms of **Time Horizon (Runway in Weeks)**.
+Mobile-first progressive web app (PWA) for Yggdrasil Area `10-Wealth`, framing personal wealth, budgeting, and compounding asset yields in terms of Financial Freedom Runway in weeks. Serves as the interactive frontend companion to the Plutus backend (`plutus-api`).
 
-Named after King Midas, this application is the active companion for Area `10-Wealth` within the Yggdrasil ecosystem. Rather than displaying an abstract dollar scoreboard, Midas translates your budget, compounding asset yields, and weekly spending into tangible survival time.
+## Services
 
-## Key Screens & Features
+| Service | Port / Host | Purpose |
+| :--- | :--- | :--- |
+| `midas-web` | `8080` (`https://midas.${DOMAIN_NAME}`) | Nginx-served React/Vite PWA behind Traefik and Authentik SSO (with priority public PWA asset routes) |
 
-- **Freedom Clock Hero**: Real-time counter displaying primary financial runway in weeks and years, with partitioned badges for Emergency Cash, Growth Portfolio, and KiwiSaver.
-- **Time Machine (Scenario Simulator)**: Interactive client-side sliders allowing instant recalculation of runway weeks under variable spending levels, asset returns, or lump sum additions.
-- **Weekly Burn Tracker**: 7-day budget progress bar showing Monday-to-Sunday spending, remaining allowance, and "Time Banked" forward.
-- **3-Second Mobile Log**: Tactile touch keypad for on-the-go expense entry with quick category pills and recent merchants.
-- **Statement Dropzone**: Drag-and-drop PDF and CSV statement ingestion with extraction preview and closing balance synchronization to Plutus.
+## Prerequisites & Companion Repos
+
+- **Network**: External Docker Swarm overlay `aether-net`
+- **Dependencies**: `cerberus` (Authentik forward-auth) and `plutus` (`plutus-api` backend)
+- **Shared UI**: `@yggdrasil-lab/ui` (`yggdrasil-lab/ui`)
+
+## Deploy & Test
+
+- **Deploy**: Automated via `.github/workflows/deploy.yml` on merge to `main` (Docker Swarm stack `midas` from `docker-compose.yml`).
+- **Test & Build**: `npm ci && npm test && npm run build` (or `run_frontend_tests.py midas` on Gaia host).
+- **Visual E2E**: `npx playwright test` (or `forseti-visual-gatekeeper midas` on Gaia host).
+
+## Documentation
+
+Canonical architecture, env vars, runbooks, and visual review docs live in the Second Brain vault:
+- `Areas/90-Infrastructure/Midas/Midas Stack.md`
