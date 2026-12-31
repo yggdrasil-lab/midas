@@ -184,7 +184,7 @@ const CandidatesBody: React.FC<{
 export const ReceiptCandidatesPanel: React.FC<ReceiptCandidatesPanelProps> = ({ receipt, onLinked }) => {
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkingTxId, setLinkingTxId] = useState<number | null>(null);
-  const headerKey = `${receipt.id}:${receipt.receipt_date}:${receipt.total_amount}:${receipt.merchant}:${receipt.currency}`;
+  const headerKey = JSON.stringify([receipt.id, receipt.receipt_date, receipt.total_amount, receipt.merchant, receipt.currency]);
   const [wideHeaderKey, setWideHeaderKey] = useState<string | null>(null);
   const wide = wideHeaderKey === headerKey;
   const isNeedsReview = receipt.status === 'needs_review';
@@ -228,7 +228,7 @@ export const ReceiptCandidatesPanel: React.FC<ReceiptCandidatesPanelProps> = ({ 
                 size="xs"
                 onClick={() => setWideHeaderKey(null)}
                 data-testid={`reset-wide-search-receipt-candidates-${receipt.id}`}
-                className="min-h-[36px] sm:min-h-0 shrink-0"
+                className="min-h-[44px] sm:min-h-0 shrink-0"
               >
                 Reset range
               </Button>

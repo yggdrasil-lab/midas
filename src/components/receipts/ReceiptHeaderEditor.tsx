@@ -18,7 +18,7 @@ interface ReceiptHeaderDraft {
 }
 
 const INPUT_CLASS =
-  'w-full min-h-[44px] rounded-lg bg-slate-900/80 border border-border px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/70 transition-colors';
+  'w-full min-h-[44px] rounded-lg bg-slate-900/80 border border-border px-2.5 py-2 text-base sm:text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-500/70 transition-colors';
 
 function buildInitialDraft(receipt: Receipt): ReceiptHeaderDraft {
   return {
