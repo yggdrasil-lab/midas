@@ -172,6 +172,7 @@ export const ReceiptDetailModal: React.FC<ReceiptDetailModalProps> = ({
             onSaveHeader={state.handleUpdateHeader}
             onLinked={(updated) => {
               state.setReceipt(updated);
+              state.setIsEditingHeader(false);
               onReceiptUpdated?.();
             }}
             onUpdateItem={state.handleUpdateItem}
