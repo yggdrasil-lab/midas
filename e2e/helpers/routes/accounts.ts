@@ -1,7 +1,6 @@
 import type { Page, Route } from '@playwright/test';
 import {
   MOCK_INSTITUTIONS,
-  MOCK_STATEMENT_RESPONSE,
   MOCK_SYNC_ALL_RESPONSE,
 } from '../fixtures/accounts-fixtures';
 import { MOCK_RUNWAY_DATA, MOCK_SIMULATED_DATA } from '../mock-fixtures';
@@ -216,9 +215,6 @@ export async function registerAccountRoutes(page: Page, state: MockApiState): Pr
     });
   });
 
-  await page.route('**/api/integrations/statement**', (route) =>
-    fulfillJson(route, 200, MOCK_STATEMENT_RESPONSE)
-  );
   await page.route(/\/api\/accounts\/(\d+)\/snapshots(\?.*)?$/, handleAccountSnapshotsRoute);
   await page.route(/\/api\/accounts\/(\d+)(\?.*)?$/, async (route) => {
     const match = route.request().url().match(/\/api\/accounts\/(\d+)/);

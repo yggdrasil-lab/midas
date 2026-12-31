@@ -1,4 +1,4 @@
-import { devices, expect, type Page, test } from '@playwright/test';
+import { devices, expect, type Locator, type Page, test } from '@playwright/test';
 import { setupMockApi } from './helpers/mock-data';
 import type { MockApiState } from './helpers/mock-types';
 
@@ -113,6 +113,31 @@ async function assertNoHorizontalOverflow(page: Page, testId?: string): Promise<
   }
 }
 
+async function captureViewportScreenshot(
+  page: Page,
+  platform: string,
+  filename: string,
+  focusTarget?: Locator
+): Promise<void> {
+  if (focusTarget) {
+    await focusTarget.scrollIntoViewIfNeeded();
+  }
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: `screenshots/${platform}/${filename}` });
+}
+
+async function assertEmptyMerchantBlocked(
+  page: Page,
+  patchPayloads: Array<Record<string, unknown>>
+): Promise<void> {
+  await page.getByTestId('receipt-edit-merchant').fill('   ');
+  await page.getByTestId('save-receipt-header-btn').click();
+  await expect(page.getByTestId('receipt-header-editor-error')).toContainText(
+    'Merchant name is required.'
+  );
+  expect(patchPayloads).toHaveLength(0);
+}
+
 for (const { name, options } of PLATFORMS) {
   test.describe(`Receipt Recovery (Wide Search & Inline Header Edit) - ${name.toUpperCase()}`, () => {
     test.use(options);
@@ -134,12 +159,13 @@ for (const { name, options } of PLATFORMS) {
       await expect(page.getByTestId('reset-wide-search-receipt-candidates-95')).toBeVisible();
       await expect(page.getByTestId('receipt-candidate-95-950')).toBeVisible();
       await assertNoHorizontalOverflow(page, 'receipt-candidates-panel-95');
+      await captureViewportScreenshot(page, name, '28-receipt-wide-candidate-search.png', panel);
 
       await page.getByTestId('link-receipt-candidate-95-950').click();
-      await expect(page.getByTestId('receipts-hub-status-banner')).toContainText(
-        'Linked "FreshMart Metro"'
-      );
+      const statusBanner = page.getByTestId('receipts-hub-status-banner');
+      await expect(statusBanner).toContainText('Linked "FreshMart Metro"');
       await expect(page.getByTestId('receipt-row-95')).toContainText('Matched to Ledger');
+      await captureViewportScreenshot(page, name, '29-receipt-wide-search-linked-banner.png', statusBanner);
     });
 
     test(`edits receipt header inline in ReceiptDetailModal and auto-matches on ${name}`, async ({
@@ -165,16 +191,12 @@ for (const { name, options } of PLATFORMS) {
       );
 
       await page.getByTestId('edit-receipt-header-btn').click();
-      await expect(page.getByTestId('receipt-header-editor')).toBeVisible();
+      const headerEditor = page.getByTestId('receipt-header-editor');
+      await expect(headerEditor).toBeVisible();
       await assertNoHorizontalOverflow(page, 'receipt-header-editor');
+      await captureViewportScreenshot(page, name, '30-receipt-header-editor.png', headerEditor);
 
-      // Client-side fail-loud validation blocks empty merchant without calling PATCH
-      await page.getByTestId('receipt-edit-merchant').fill('   ');
-      await page.getByTestId('save-receipt-header-btn').click();
-      await expect(page.getByTestId('receipt-header-editor-error')).toContainText(
-        'Merchant name is required.'
-      );
-      expect(patchPayloads).toHaveLength(0);
+      await assertEmptyMerchantBlocked(page, patchPayloads);
 
       // Fix receipt_date to match transaction 950 and clear order_number -> null
       await page.getByTestId('receipt-edit-merchant').fill('FreshMart Metro');
@@ -182,7 +204,7 @@ for (const { name, options } of PLATFORMS) {
       await page.getByTestId('receipt-edit-order-number').fill('');
       await page.getByTestId('save-receipt-header-btn').click();
 
-      await expect(page.getByTestId('receipt-header-editor')).toBeHidden();
+      await expect(headerEditor).toBeHidden();
       expect(patchPayloads).toHaveLength(1);
       expect(patchPayloads[0]).toEqual({
         receipt_date: '2026-11-10',
@@ -193,6 +215,7 @@ for (const { name, options } of PLATFORMS) {
       });
       await expect(page.getByTestId('receipt-candidates-panel-95')).toHaveCount(0);
       await expect(modal).toContainText('Matched to Ledger');
+      await captureViewportScreenshot(page, name, '31-receipt-header-auto-matched.png', modal);
 
       await page.getByRole('button', { name: 'Done' }).click();
       await expect(page.getByTestId('receipt-row-95')).toContainText('Matched to Ledger');
